@@ -60,3 +60,4 @@ npm install && npx prisma migrate deploy && npm run db:seed && npm run dev
 Docs: [`docs/`](./docs/)
 # sistema_produccion
 # sistema_produccion
+# sistema_produccion
