@@ -1,0 +1,292 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RolUsuario {
+  SUPERADMIN
+  GERENCIA
+  ENCARGADO_PRODUCCION
+}
+
+enum EstadoTrabajo {
+  PENDIENTE
+  ASIGNADO
+  EN_CURSO
+  PAUSADO
+  POR_AUDITAR
+  CERRADO
+  REABIERTO
+}
+
+enum TipoEvidencia {
+  INICIO_JORNADA
+  FIN_JORNADA
+  AVANCE
+  INCIDENTE
+  CIERRE_FINAL
+  INSPECCION
+  AUDITORIA
+}
+
+enum AutorRol {
+  ENCARGADO_CAMPO
+  ENCARGADO_PRODUCCION
+  SISTEMA
+}
+
+enum SeveridadIncidente {
+  BAJA
+  MEDIA
+  ALTA
+  CRITICA
+}
+
+model Usuario {
+  id           String     @id @default(cuid())
+  email        String     @unique
+  nombre       String
+  passwordHash String
+  rol          RolUsuario
+  activo       Boolean    @default(true)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  planosSubidos      Plano[]     @relation("PlanoAutor")
+  evidencias         Evidencia[] @relation("EvidenciaUsuario")
+  asignacionesHechas Trabajo[]   @relation("AsignadoPorProduccion")
+  auditoriasHechas   Trabajo[]   @relation("AuditadoPorProduccion")
+}
+
+model Empresa {
+  id        String   @id @default(cuid())
+  nombre    String   @unique
+  ruc       String?
+  activo    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  encargados Encargado[]
+}
+
+model Encargado {
+  id        String   @id @default(cuid())
+  nombre    String
+  pinHash   String
+  /// Si true, el encargado cuenta dentro del cupo de capacidad
+  cuentaEnCapacidad Boolean @default(true)
+  activo    Boolean  @default(true)
+  empresaId String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  empresa       Empresa?       @relation(fields: [empresaId], references: [id])
+  colaboradores Colaborador[]
+  trabajos      Trabajo[]
+  asignaciones  AsignacionPersonal[]
+  jornadas      Jornada[]
+  evidencias    Evidencia[]
+
+  @@index([empresaId])
+}
+
+model Colaborador {
+  id          String   @id @default(cuid())
+  nombre      String
+  activo      Boolean  @default(true)
+  encargadoId String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  encargado    Encargado             @relation(fields: [encargadoId], references: [id])
+  asignaciones AsignacionPersonal[]
+
+  @@index([encargadoId])
+}
+
+model Cliente {
+  id        String   @id @default(cuid())
+  nombre    String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  proyectos Proyecto[]
+}
+
+model Proyecto {
+  id          String   @id @default(cuid())
+  cotizacion  String   @unique
+  descripcion String
+  clienteId   String
+  activo      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  cliente  Cliente   @relation(fields: [clienteId], references: [id])
+  trabajos Trabajo[]
+  planos   Plano[]
+
+  @@index([clienteId])
+}
+
+model Plano {
+  id            String   @id @default(cuid())
+  proyectoId    String
+  version       String
+  nombreArchivo String
+  url           String
+  vigente       Boolean  @default(false)
+  notas         String?
+  subidoPorId   String?
+  createdAt     DateTime @default(now())
+
+  proyecto  Proyecto @relation(fields: [proyectoId], references: [id])
+  subidoPor Usuario? @relation("PlanoAutor", fields: [subidoPorId], references: [id])
+
+  @@index([proyectoId])
+  @@index([proyectoId, vigente])
+}
+
+model Trabajo {
+  id                    String        @id @default(cuid())
+  proyectoId            String
+  codContenedor         String
+  nomenclatura          String
+  descripcion           String
+  fechaInspeccion       DateTime?     @db.Date
+  estado                EstadoTrabajo @default(PENDIENTE)
+  qrToken               String        @unique @default(cuid())
+  encargadoId           String?
+  asignadoPorId         String?
+  asignadoAt            DateTime?
+  solicitadoCierreAt    DateTime?
+  cerradoAt             DateTime?
+  reabiertoAt           DateTime?
+  motivoReapertura      String?
+  auditadoPorId         String?
+  qrRotatedAt           DateTime?
+  qrCopiaCount          Int           @default(0)
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+
+  proyecto          Proyecto             @relation(fields: [proyectoId], references: [id])
+  encargado         Encargado?           @relation(fields: [encargadoId], references: [id])
+  asignadoPor       Usuario?             @relation("AsignadoPorProduccion", fields: [asignadoPorId], references: [id])
+  auditadoPor       Usuario?             @relation("AuditadoPorProduccion", fields: [auditadoPorId], references: [id])
+  asignaciones      AsignacionPersonal[]
+  jornadas          Jornada[]
+  evidencias        Evidencia[]
+
+  @@unique([proyectoId, codContenedor])
+  @@index([proyectoId])
+  @@index([encargadoId])
+  @@index([estado])
+  @@index([nomenclatura])
+}
+
+model AsignacionPersonal {
+  id            String    @id @default(cuid())
+  trabajoId     String
+  colaboradorId String?
+  /// true = el encargado mismo está asignado al trabajo
+  esEncargado   Boolean   @default(false)
+  encargadoId   String
+  activo        Boolean   @default(true)
+  desde         DateTime  @default(now())
+  hasta         DateTime?
+  createdAt     DateTime  @default(now())
+
+  trabajo     Trabajo      @relation(fields: [trabajoId], references: [id])
+  colaborador Colaborador? @relation(fields: [colaboradorId], references: [id])
+  encargado   Encargado    @relation(fields: [encargadoId], references: [id])
+
+  @@index([trabajoId, activo])
+  @@index([encargadoId, activo])
+}
+
+model Jornada {
+  id              String    @id @default(cuid())
+  trabajoId       String
+  encargadoId     String
+  fecha           DateTime  @db.Date
+  abiertaAt       DateTime?
+  cerradaAt       DateTime?
+  personasCount   Int       @default(0)
+  cierrePendiente Boolean   @default(false)
+  notas           String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  trabajo   Trabajo     @relation(fields: [trabajoId], references: [id])
+  encargado Encargado   @relation(fields: [encargadoId], references: [id])
+  evidencias Evidencia[]
+
+  @@unique([trabajoId, fecha])
+  @@index([encargadoId, fecha])
+}
+
+model Evidencia {
+  id          String              @id @default(cuid())
+  trabajoId   String
+  jornadaId   String?
+  tipo        TipoEvidencia
+  autorRol    AutorRol
+  encargadoId String?
+  usuarioId   String?
+  url         String
+  hash        String?
+  nota        String?
+  severidad   SeveridadIncidente?
+  geoLat      Float?
+  geoLng      Float?
+  deviceAt    DateTime?
+  createdAt   DateTime            @default(now())
+
+  trabajo       Trabajo         @relation(fields: [trabajoId], references: [id])
+  jornada       Jornada?        @relation(fields: [jornadaId], references: [id])
+  encargado     Encargado?      @relation(fields: [encargadoId], references: [id])
+  usuario       Usuario?        @relation("EvidenciaUsuario", fields: [usuarioId], references: [id])
+  notificaciones Notificacion[]
+
+  @@index([trabajoId, createdAt])
+  @@index([tipo])
+}
+
+model Notificacion {
+  id              String      @id @default(cuid())
+  tipo            String
+  titulo          String
+  cuerpo          String?
+  leida           Boolean     @default(false)
+  destinatarioRol RolUsuario?
+  destinatarioId  String?
+  trabajoId       String?
+  evidenciaId     String?
+  createdAt       DateTime    @default(now())
+
+  evidencia Evidencia? @relation(fields: [evidenciaId], references: [id])
+
+  @@index([leida, createdAt])
+  @@index([destinatarioRol, leida])
+}
+
+/// Intentos de acceso PIN en campo (auditoría + rate limit)
+model AccesoCampo {
+  id          String   @id @default(cuid())
+  qrToken     String
+  trabajoId   String?
+  encargadoId String?
+  ok          Boolean
+  motivo      String
+  ip          String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+
+  @@index([qrToken, createdAt])
+  @@index([encargadoId, createdAt])
+  @@index([ok, createdAt])
+}

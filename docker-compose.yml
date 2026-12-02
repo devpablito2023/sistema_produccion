@@ -1,0 +1,63 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: sp_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sp
+      POSTGRES_PASSWORD: sp_dev
+      POSTGRES_DB: sistema_produccion
+    ports:
+      # Acceso host opcional (herramientas locales / Prisma Studio)
+      - "5435:5432"
+    volumes:
+      # Persistencia de datos: sobrevive a docker compose down
+      - sp_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sp -d sistema_produccion"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    networks:
+      - sp_net
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sp_web
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "3015:3015"
+    environment:
+      DATABASE_URL: postgresql://sp:sp_dev@db:5432/sistema_produccion?schema=public
+      AUTH_SECRET: ${AUTH_SECRET:-dev-docker-change-me-in-production-32ch}
+      NEXT_PUBLIC_APP_NAME: Control Producción
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3015}
+      JORNADA_TZ: America/Lima
+      JORNADA_HORA_INICIO: "6"
+      JORNADA_HORA_FIN: "22"
+      ALLOW_JORNADA_DATE_OVERRIDE: ${ALLOW_JORNADA_DATE_OVERRIDE:-true}
+      SEED_ON_START: ${SEED_ON_START:-true}
+      NODE_ENV: production
+      PORT: "3015"
+      HOSTNAME: 0.0.0.0
+    volumes:
+      # Evidencias / planos persistentes entre recreaciones del contenedor
+      - sp_uploads:/app/uploads
+    networks:
+      - sp_net
+
+volumes:
+  sp_pgdata:
+    name: sp_pgdata
+  sp_uploads:
+    name: sp_uploads
+
+networks:
+  sp_net:
+    name: sp_net

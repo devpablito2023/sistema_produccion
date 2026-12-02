@@ -1,0 +1,12 @@
+node_modules/
+.next/
+dist/
+.env
+.env.local
+*.tsbuildinfo
+.DS_Store
+apps/web/.env
+apps/web/node_modules/
+apps/web/.next/
+apps/web/uploads/
+uploads/
